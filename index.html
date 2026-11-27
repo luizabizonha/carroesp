@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ESP32 Radar - Velocidade</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    body { background-color: #0f172a; color: #f8fafc; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; padding: 20px; }
+    .card { background: #1e293b; padding: 30px; border-radius: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); text-align: center; width: 100%; max-width: 420px; border: 1px solid #334155; }
+    h1 { font-size: 1.2rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 2px; margin-bottom: 12px; }
+    .conn-bar { font-size: 0.8rem; color: #94a3b8; margin-bottom: 16px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background-color: #eab308; display: inline-block; }
+    .dot.online { background-color: #34d399; }
+    .dot.offline { background-color: #fb7185; }
+    .speed-display { font-size: 4.5rem; font-weight: 800; color: #38bdf8; margin: 10px 0; line-height: 1; }
+    .unit { font-size: 1.5rem; color: #64748b; font-weight: 400; }
+    .badge { display: inline-block; padding: 8px 16px; border-radius: 50px; font-weight: 600; font-size: 0.9rem; margin-top: 15px; text-transform: uppercase; }
+    .status-normal { background-color: #064e3b; color: #34d399; }
+    .status-over { background-color: #881337; color: #fb7185; animation: blink 0.8s infinite; }
+    .status-idle { background-color: #334155; color: #94a3b8; }
+    @keyframes blink { 50% { opacity: 0.5; } }
+    .stats { margin-top: 22px; padding-top: 16px; border-top: 1px solid #334155; display: flex; justify-content: space-between; font-size: 0.85rem; color: #94a3b8; }
+    .stats strong { color: #f8fafc; }
+    .limit-box { margin-top: 16px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 0.85rem; color: #94a3b8; }
+    .limit-box input { width: 70px; padding: 5px 8px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; text-align: center; font-weight: 600; }
+    .footer { margin-top: 20px; font-size: 0.8rem; color: #64748b; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Radar de Velocidade</h1>
+
+    <div class="conn-bar">
+      <span id="connDot" class="dot"></span>
+      <span id="connText">Conectando à ESP32...</span>
+    </div>
+
+    <div class="speed-display"><span id="speedValue">0.0</span> <span class="unit">km/h</span></div>
+    <div id="statusBadge" class="badge status-idle">Aguardando veículo...</div>
+
+    <div class="stats">
+      <div>Pico: <strong id="maxSpeed">0.0</strong> km/h</div>
+      <div>Última leitura: <strong id="lastSeen">--:--:--</strong></div>
+    </div>
+
+    <div class="limit-box">
+      <label for="speedLimit">Limite:</label>
+      <input type="number" id="speedLimit" value="60" min="1" max="300" step="1">
+      <span>km/h</span>
+    </div>
+
+    <div class="footer" id="syncStatus">Cálculo Local • Aguardando leitura</div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, set } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    // 1. CONFIGURAÇÃO DO FIREBASE (Projeto carrop)
+    const firebaseConfig = {
+      apiKey: "AIzaSyAXlocVwtSeoiAl0VRE0mrDL-eHY4js_ZE",
+      databaseURL: "https://carrop-default-rtdb.firebaseio.com"
+    };
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    // 2. CONFIGURAÇÃO LOCAL
+    const ESP32_IP = window.location.origin;
+    const DISTANCE_METERS = 0.15; // 15 cm entre os sensores
+
+    let maxSpeed = 0.0;
+    let ultimoIdProcessado = 0;
+
+    function setConnectionState(online, text) {
+      const dot = document.getElementById('connDot');
+      const label = document.getElementById('connText');
+      dot.className = "dot " + (online ? "online" : "offline");
+      label.innerText = text;
+    }
+
+    setInterval(() => {
+      fetch(`${ESP32_IP}/data`)
+        .then(response => {
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          return response.json();
+        })
+        .then(data => {
+          setConnectionState(true, "Conectado (" + ESP32_IP.replace(/^https?:\/\//, "") + ")");
+
+          const badge = document.getElementById('statusBadge');
+
+          // Se a ESP32 voltou para IDLE após os 4 segundos, limpa o visor
+          if (data.status === "IDLE" && Number(data.elapsed) === 0) {
+            document.getElementById('speedValue').innerText = "0.0";
+            badge.innerText = "Aguardando veículo...";
+            badge.className = "badge status-idle";
+            return;
+          }
+
+          // Se chegou uma nova passagem pelos sensores ainda não calculada
+          if (data.id > ultimoIdProcessado && Number(data.elapsed) > 0) {
+            ultimoIdProcessado = data.id;
+
+            // --- CÁLCULO FEITO LOCALMENTE NO NAVEGADOR ---
+            const limit = Number(document.getElementById('speedLimit').value) || 60;
+            const speedMps = DISTANCE_METERS / Number(data.elapsed);
+            const speedKmh = Number((speedMps * 3.6).toFixed(1));
+            const status = speedKmh > limit ? "OVER" : "NORMAL";
+
+            // Atualiza velocidade, pico e horário na tela
+            document.getElementById('speedValue').innerText = speedKmh.toFixed(1);
+
+            if (speedKmh > maxSpeed) {
+              maxSpeed = speedKmh;
+              document.getElementById('maxSpeed').innerText = maxSpeed.toFixed(1);
+            }
+
+            const now = new Date();
+            document.getElementById('lastSeen').innerText = now.toTimeString().slice(0, 8);
+
+            if (status === "OVER") {
+              badge.innerText = "Excesso!";
+              badge.className = "badge status-over";
+            } else {
+              badge.innerText = "Normal";
+              badge.className = "badge status-normal";
+            }
+
+            // 1º ENVIO: Manda o resultado calculado de volta para a ESP32 (OLED + Relé)
+            fetch(`${ESP32_IP}/setSpeed?speed=${speedKmh}&status=${status}`)
+              .catch(err => console.error("Erro ao devolver cálculo para ESP32:", err));
+
+            // 2º ENVIO: Manda o resultado para o Firebase
+            set(ref(db, 'radar'), {
+              ultima_velocidade: speedKmh,
+              ultimo_status: status
+            })
+            .then(() => {
+              document.getElementById('syncStatus').innerText = "Enviado p/ ESP32 e Firebase ✓";
+            })
+            .catch(() => {
+              document.getElementById('syncStatus').innerText = "Offline: enviado p/ ESP32 (aguardando net)";
+            });
+          }
+        })
+        .catch(err => {
+          setConnectionState(false, "Sem conexão com a ESP32");
+          console.error("Sem conexão com a ESP32", err);
+        });
+    }, 250);
+  </script>
+</body>
+</html>

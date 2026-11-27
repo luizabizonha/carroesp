@@ -1,0 +1,14 @@
+{
+	"folders": [
+		{
+			"path": "../../../ProjetoCarroVelocidade"
+		},
+		{
+			"name": "ProjetoCarroVelocidade",
+			"path": "."
+		}
+	],
+	"settings": {
+		"liveServer.settings.multiRootWorkspaceName": "ProjetoCarroVelocidade"
+	}
+}

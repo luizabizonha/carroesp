@@ -3,8 +3,7 @@
 #include <WebServer.h>
 #include <Wire.h>
 #include <LittleFS.h>
-#include <Adafruit_GFX.h>
-#include <Adafruit_SSD1306.h>
+#include <LiquidCrystal_I2C.h>
 
 // ==========================================
 // 1. CONFIGURAÇÕES DA SUA REDE WI-FI (2.4 GHz)
@@ -13,11 +12,10 @@ const char* WIFI_SSID = "COLOQUE_O_NOME_DO_SEU_WIFI_AQUI";
 const char* WIFI_PASS = "COLOQUE_A_SENHA_DO_SEU_WIFI_AQUI";
 
 // ==========================================
-// 2. CONFIGURAÇÕES DE HARDWARE
+// 2. CONFIGURAÇÕES DE HARDWARE E PISTA
 // ==========================================
-#define SCREEN_WIDTH 128
-#define SCREEN_HEIGHT 64
-Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
+// Endereço 0x27 (se não aparecer texto, troque para 0x3F)
+LiquidCrystal_I2C lcd(0x27, 16, 2);
 WebServer server(80);
 
 const int SENSOR_1_PIN = 18;
@@ -25,8 +23,13 @@ const int SENSOR_2_PIN = 19;
 const int RELAY_PIN = 23; 
 const int TRIGGER_STATE = LOW; 
 
+// AJUSTE AQUI A DISTÂNCIA REAL ENTRE OS DOIS SENSORES (em centímetros)
+const float DISTANCIA_SENSORES_CM = 20.0; 
+// AJUSTE AQUI O LIMITE DE VELOCIDADE PARA MULTA (em cm/s)
+const float LIMITE_VELOCIDADE_CMS = 50.0; 
+
 // ==========================================
-// 3. PARÂMETROS DO RADAR (SEM CÁLCULO NA ESP)
+// 3. PARÂMETROS DO RADAR
 // ==========================================
 const unsigned long TIMEOUT_MS = 3000;
 
@@ -79,17 +82,14 @@ void handleSetSpeed() {
       digitalWrite(RELAY_PIN, HIGH);
     }
 
-    Serial.println("Calculo recebido: " + String(currentSpeed, 1) + " km/h (" + currentStatus + ")");
+    Serial.println("Calculo web recebido: " + String(currentSpeed, 1) + " cm/s (" + currentStatus + ")");
 
-    display.clearDisplay();
-    display.setTextSize(1);
-    display.setCursor(0, 0);
-    display.println(currentStatus == "OVER" ? "EXCESSO!" : "MEDICAO REALIZADA");
-    display.setTextSize(2);
-    display.setCursor(10, 20);
-    display.print(currentSpeed, 1);
-    display.println(" km/h");
-    display.display();
+    lcd.clear();
+    lcd.setCursor(0, 0);
+    lcd.print(currentStatus == "OVER" ? "EXCESSO VELOC.!" : "VELOCIDADE OK");
+    lcd.setCursor(0, 1);
+    lcd.print(currentSpeed, 1);
+    lcd.print(" cm/s");
 
     server.send(200, "text/plain", "OK");
   } else {
@@ -114,16 +114,14 @@ void setup() {
   pinMode(RELAY_PIN, OUTPUT);
   digitalWrite(RELAY_PIN, HIGH);
 
-  if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
-    Serial.println(F("Falha no Display OLED"));
-  }
-
-  display.clearDisplay();
-  display.setTextSize(1);
-  display.setTextColor(WHITE);
-  display.setCursor(0, 10);
-  display.println("Conectando Wi-Fi...");
-  display.display();
+  // Inicializa o Display LCD 16x2 I2C
+  lcd.init();
+  lcd.backlight();
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print("Conectando Wi-Fi");
+  lcd.setCursor(0, 1);
+  lcd.print("Aguarde...");
 
   WiFi.mode(WIFI_AP_STA);
   WiFi.softAP("ESP32-Radar", "12345678");
@@ -143,21 +141,20 @@ void setup() {
   server.on("/setSpeed", handleSetSpeed);
   server.begin();
 
-  display.clearDisplay();
-  display.setCursor(0, 0);
-  display.println("RADAR PRONTO");
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print("RADAR PRONTO");
 
   if (WiFi.status() == WL_CONNECTED) {
     String ipRoteador = WiFi.localIP().toString();
     Serial.println("Conectado! Acesse no navegador: http://" + ipRoteador);
-    display.setCursor(0, 20);
-    display.println("IP: " + ipRoteador);
+    lcd.setCursor(0, 1);
+    lcd.print(ipRoteador);
   } else {
     Serial.println("Falha no roteador. Use AP: http://192.168.4.1");
-    display.setCursor(0, 20);
-    display.println("AP: 192.168.4.1");
+    lcd.setCursor(0, 1);
+    lcd.print("AP: 192.168.4.1");
   }
-  display.display();
 }
 
 // ==========================================
@@ -172,11 +169,11 @@ void loop() {
     lastElapsedSeconds = 0.0;
     digitalWrite(RELAY_PIN, HIGH);
 
-    display.clearDisplay();
-    display.setTextSize(1);
-    display.setCursor(0, 0);
-    display.println("AGUARDANDO VEICULO");
-    display.display();
+    lcd.clear();
+    lcd.setCursor(0, 0);
+    lcd.print("PARDAL ATIVO");
+    lcd.setCursor(0, 1);
+    lcd.print("Aguardando...");
   }
 
   if (digitalRead(SENSOR_1_PIN) == TRIGGER_STATE && !timerRunning) {
@@ -202,7 +199,27 @@ void loop() {
       lastElapsedSeconds = elapsed;
       measureId++;
       lastMeasureTime = millis();
-      Serial.println("Tempo medido (s): " + String(lastElapsedSeconds, 4));
+
+      // Calcula a velocidade diretamente em cm/s no ESP32
+      currentSpeed = DISTANCIA_SENSORES_CM / elapsed;
+      currentStatus = (currentSpeed > LIMITE_VELOCIDADE_CMS) ? "OVER" : "OK";
+
+      if (currentStatus == "OVER") {
+        digitalWrite(RELAY_PIN, LOW);
+      } else {
+        digitalWrite(RELAY_PIN, HIGH);
+      }
+
+      Serial.println("Tempo (s): " + String(lastElapsedSeconds, 4) + " | Vel: " + String(currentSpeed, 1) + " cm/s");
+
+      // Mostra no LCD 16x2 imediatamente
+      lcd.clear();
+      lcd.setCursor(0, 0);
+      lcd.print(currentStatus == "OVER" ? "STATUS: MULTADO!" : "STATUS: OK");
+      lcd.setCursor(0, 1);
+      lcd.print("Vel: ");
+      lcd.print(currentSpeed, 1);
+      lcd.print(" cm/s");
     }
   }
 }

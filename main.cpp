@@ -8,8 +8,8 @@
 // ==========================================
 // 1. CONFIGURAÇÕES DA SUA REDE WI-FI (2.4 GHz)
 // ==========================================
-const char* WIFI_SSID = "COLOQUE_O_NOME_DO_SEU_WIFI_AQUI";
-const char* WIFI_PASS = "COLOQUE_A_SENHA_DO_SEU_WIFI_AQUI";
+const char* WIFI_SSID = "Nicolas";
+const char* WIFI_PASS = "Nicolasamor";
 
 // ==========================================
 // 2. CONFIGURAÇÕES DE HARDWARE E PISTA

@@ -28,7 +28,7 @@ const char index_html[] PROGMEM = R"rawliteral(
 <body>
   <div class="card">
     <h1>Radar de Velocidade</h1>
-    <div class="speed-display"><span id="speedValue">0.0</span> <span class="unit">km/h</span></div>
+    <div class="speed-display"><span id="speedValue">0.0</span> <span class="unit">cm/s</span></div>
     <div id="statusBadge" class="badge status-idle">Aguardando veículo...</div>
     <div class="footer">ESP32 Web Server • Telemetria Ativa</div>
   </div>
@@ -39,9 +39,16 @@ const char index_html[] PROGMEM = R"rawliteral(
         .then(data => {
           document.getElementById('speedValue').innerText = data.speed.toFixed(1);
           const badge = document.getElementById('statusBadge');
-          if (data.status === "OVER") { badge.innerText = "Excesso!"; badge.className = "badge status-over"; } 
-          else if (data.status === "NORMAL") { badge.innerText = "Normal"; badge.className = "badge status-normal"; } 
-          else { badge.innerText = "Aguardando..."; badge.className = "badge status-idle"; }
+          if (data.status === "OVER") { 
+            badge.innerText = "Excesso!"; 
+            badge.className = "badge status-over"; 
+          } else if (data.status === "NORMAL" || data.status === "OK") { 
+            badge.innerText = "Normal"; 
+            badge.className = "badge status-normal"; 
+          } else { 
+            badge.innerText = "Aguardando..."; 
+            badge.className = "badge status-idle"; 
+          }
         }).catch(err => console.error(err));
     }, 300);
   </script>

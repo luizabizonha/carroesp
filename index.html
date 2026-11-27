@@ -36,18 +36,18 @@
       <span id="connText">Conectando à ESP32...</span>
     </div>
 
-    <div class="speed-display"><span id="speedValue">0.0</span> <span class="unit">km/h</span></div>
+    <div class="speed-display"><span id="speedValue">0.0</span> <span class="unit">cm/s</span></div>
     <div id="statusBadge" class="badge status-idle">Aguardando veículo...</div>
 
     <div class="stats">
-      <div>Pico: <strong id="maxSpeed">0.0</strong> km/h</div>
+      <div>Pico: <strong id="maxSpeed">0.0</strong> cm/s</div>
       <div>Última leitura: <strong id="lastSeen">--:--:--</strong></div>
     </div>
 
     <div class="limit-box">
       <label for="speedLimit">Limite:</label>
-      <input type="number" id="speedLimit" value="60" min="1" max="300" step="1">
-      <span>km/h</span>
+      <input type="number" id="speedLimit" value="50" min="1" max="1000" step="1">
+      <span>cm/s</span>
     </div>
 
     <div class="footer" id="syncStatus">Cálculo Local • Aguardando leitura</div>
@@ -67,7 +67,7 @@
 
     // 2. CONFIGURAÇÃO LOCAL
     const ESP32_IP = window.location.origin;
-    const DISTANCE_METERS = 0.15; // 15 cm entre os sensores
+    const DISTANCE_CM = 15.0; // 15 cm entre os sensores
 
     let maxSpeed = 0.0;
     let ultimoIdProcessado = 0;
@@ -102,17 +102,16 @@
           if (data.id > ultimoIdProcessado && Number(data.elapsed) > 0) {
             ultimoIdProcessado = data.id;
 
-            // --- CÁLCULO FEITO LOCALMENTE NO NAVEGADOR ---
-            const limit = Number(document.getElementById('speedLimit').value) || 60;
-            const speedMps = DISTANCE_METERS / Number(data.elapsed);
-            const speedKmh = Number((speedMps * 3.6).toFixed(1));
-            const status = speedKmh > limit ? "OVER" : "NORMAL";
+            // --- CÁLCULO FEITO LOCALMENTE EM CM/S ---
+            const limit = Number(document.getElementById('speedLimit').value) || 50;
+            const speedCms = Number((DISTANCE_CM / Number(data.elapsed)).toFixed(1));
+            const status = speedCms > limit ? "OVER" : "NORMAL";
 
             // Atualiza velocidade, pico e horário na tela
-            document.getElementById('speedValue').innerText = speedKmh.toFixed(1);
+            document.getElementById('speedValue').innerText = speedCms.toFixed(1);
 
-            if (speedKmh > maxSpeed) {
-              maxSpeed = speedKmh;
+            if (speedCms > maxSpeed) {
+              maxSpeed = speedCms;
               document.getElementById('maxSpeed').innerText = maxSpeed.toFixed(1);
             }
 
@@ -127,13 +126,13 @@
               badge.className = "badge status-normal";
             }
 
-            // 1º ENVIO: Manda o resultado calculado de volta para a ESP32 (OLED + Relé)
-            fetch(`${ESP32_IP}/setSpeed?speed=${speedKmh}&status=${status}`)
+            // 1º ENVIO: Manda o resultado calculado de volta para a ESP32 (LCD + Relé)
+            fetch(`${ESP32_IP}/setSpeed?speed=${speedCms}&status=${status}`)
               .catch(err => console.error("Erro ao devolver cálculo para ESP32:", err));
 
             // 2º ENVIO: Manda o resultado para o Firebase
             set(ref(db, 'radar'), {
-              ultima_velocidade: speedKmh,
+              ultima_velocidade: speedCms,
               ultimo_status: status
             })
             .then(() => {
